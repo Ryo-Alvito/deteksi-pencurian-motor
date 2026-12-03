@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, Play, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { Activity, Play, RefreshCw, RotateCcw, Square, Trash2 } from 'lucide-react';
 import { DEMO_RED_DURATION_SEC, PROD_RED_DURATION_SEC } from '@/lib/config';
 import type { ActivityLogItem, ZoneEditMode } from '@/types/detection';
 
@@ -10,6 +10,10 @@ interface ControlPanelProps {
   modelStatusText: string;
   fps: number;
   telegramConfigured: boolean | null;
+  cameras: { deviceId: string; label: string }[];
+  selectedDeviceId: string;
+  onSelectCamera: (deviceId: string) => void;
+  onRefreshCameras: () => void;
   redLimitSec: number;
   onRedLimitChange: (seconds: number) => void;
   confidence: number;
@@ -35,6 +39,10 @@ export function ControlPanel({
   modelStatusText,
   fps,
   telegramConfigured,
+  cameras,
+  selectedDeviceId,
+  onSelectCamera,
+  onRefreshCameras,
   redLimitSec,
   onRedLimitChange,
   confidence,
@@ -71,6 +79,41 @@ export function ControlPanel({
             </>
           )}
         </button>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <label htmlFor="camera-select" className="font-medium text-slate-300">
+              Pilih Kamera
+            </label>
+            <button
+              type="button"
+              onClick={onRefreshCameras}
+              title="Muat ulang daftar kamera"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
+          <select
+            id="camera-select"
+            value={selectedDeviceId}
+            onChange={(e) => onSelectCamera(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+          >
+            <option value="">Kamera Default (Otomatis)</option>
+            {cameras.map((cam) => (
+              <option key={cam.deviceId} value={cam.deviceId}>
+                {cam.label}
+              </option>
+            ))}
+          </select>
+          {cameras.length === 0 && (
+            <p className="text-[11px] text-slate-500">
+              Daftar kamera muncul otomatis setelah izin kamera diberikan.
+            </p>
+          )}
+        </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">

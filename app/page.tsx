@@ -15,6 +15,21 @@ import {
 import { INITIAL_TRACKER_STATE, type ZoneTrackerState } from '@/lib/zoneLogic';
 import type { ActivityLogItem, ZoneConfig, ZoneEditMode } from '@/types/detection';
 
+async function listAvailableCameras(): Promise<{ deviceId: string; label: string }[] | null> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return null;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((d) => d.kind === 'videoinput' && d.deviceId !== '')
+      .map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Kamera ${idx + 1}`,
+      }));
+  } catch {
+    return null;
+  }
+}
+
 export default function HomePage() {
   const [isMonitoring, setIsMonitoring] = useState(false);
   const [modelReady, setModelReady] = useState(false);
@@ -26,10 +41,24 @@ export default function HomePage() {
   const [zoneEditMode, setZoneEditMode] = useState<ZoneEditMode>('none');
   const [redLimitSec, setRedLimitSec] = useState(DEMO_RED_DURATION_SEC);
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE_THRESHOLD);
+  const [cameras, setCameras] = useState<{ deviceId: string; label: string }[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState('');
 
   const [tracker, setTracker] = useState<ZoneTrackerState>(INITIAL_TRACKER_STATE);
   const [counts, setCounts] = useState({ person: 0, motorcycle: 0 });
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+
+  const applyCameras = useCallback((videoInputs: { deviceId: string; label: string }[] | null) => {
+    if (!videoInputs) return;
+    setCameras(videoInputs);
+    setSelectedDeviceId((prev) =>
+      prev && !videoInputs.some((cam) => cam.deviceId === prev) ? '' : prev,
+    );
+  }, []);
+
+  const refreshCameras = useCallback(async () => {
+    applyCameras(await listAvailableCameras());
+  }, [applyCameras]);
 
   useEffect(() => {
     fetch('/api/telegram')
@@ -37,6 +66,28 @@ export default function HomePage() {
       .then((data) => setTelegramConfigured(Boolean(data.configured)))
       .catch(() => setTelegramConfigured(false));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const syncCameras = () => {
+      void listAvailableCameras().then((list) => {
+        if (active) applyCameras(list);
+      });
+    };
+
+    syncCameras();
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) {
+      return () => {
+        active = false;
+      };
+    }
+    mediaDevices.addEventListener('devicechange', syncCameras);
+    return () => {
+      active = false;
+      mediaDevices.removeEventListener('devicechange', syncCameras);
+    };
+  }, [applyCameras]);
 
   const addLog = useCallback((level: ActivityLogItem['level'], message: string) => {
     const timestamp = new Date().toLocaleTimeString('id-ID', { hour12: false });
@@ -100,6 +151,7 @@ export default function HomePage() {
         <div className="lg:col-span-2">
           <CameraMonitor
             isMonitoring={isMonitoring}
+            selectedDeviceId={selectedDeviceId}
             zones={zones}
             zoneEditMode={zoneEditMode}
             redLimitSec={redLimitSec}
@@ -109,6 +161,7 @@ export default function HomePage() {
             onModelState={handleModelState}
             onFps={setFps}
             onTrackerUpdate={handleTrackerUpdate}
+            onCameraStarted={refreshCameras}
             onLog={addLog}
           />
         </div>
@@ -118,6 +171,10 @@ export default function HomePage() {
           modelStatusText={modelStatusText}
           fps={fps}
           telegramConfigured={telegramConfigured}
+          cameras={cameras}
+          selectedDeviceId={selectedDeviceId}
+          onSelectCamera={setSelectedDeviceId}
+          onRefreshCameras={refreshCameras}
           redLimitSec={redLimitSec}
           onRedLimitChange={setRedLimitSec}
           confidence={confidence}

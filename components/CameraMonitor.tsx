@@ -23,6 +23,7 @@ import type {
 
 interface CameraMonitorProps {
   isMonitoring: boolean;
+  selectedDeviceId: string;
   zones: ZoneConfig;
   zoneEditMode: ZoneEditMode;
   redLimitSec: number;
@@ -35,6 +36,7 @@ interface CameraMonitorProps {
     state: ZoneTrackerState,
     counts: { person: number; motorcycle: number },
   ) => void;
+  onCameraStarted?: () => void;
   onLog: (level: ActivityLogItem['level'], message: string) => void;
 }
 
@@ -112,6 +114,7 @@ function drawDetections(
 
 export function CameraMonitor({
   isMonitoring,
+  selectedDeviceId,
   zones,
   zoneEditMode,
   redLimitSec,
@@ -121,6 +124,7 @@ export function CameraMonitor({
   onModelState,
   onFps,
   onTrackerUpdate,
+  onCameraStarted,
   onLog,
 }: CameraMonitorProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -133,6 +137,7 @@ export function CameraMonitor({
   const onLogRef = useRef(onLog);
   const onFpsRef = useRef(onFps);
   const onTrackerUpdateRef = useRef(onTrackerUpdate);
+  const onCameraStartedRef = useRef(onCameraStarted);
 
   const detectionsRef = useRef<Detection[]>([]);
   const trackerRef = useRef<ZoneTrackerState>(INITIAL_TRACKER_STATE);
@@ -162,7 +167,8 @@ export function CameraMonitor({
     onLogRef.current = onLog;
     onFpsRef.current = onFps;
     onTrackerUpdateRef.current = onTrackerUpdate;
-  }, [onLog, onFps, onTrackerUpdate]);
+    onCameraStartedRef.current = onCameraStarted;
+  }, [onLog, onFps, onTrackerUpdate, onCameraStarted]);
 
   // Load SSD-MobileNetV3 TFLite model once on mount
   useEffect(() => {
@@ -415,7 +421,9 @@ export function CameraMonitor({
 
     navigator.mediaDevices
       .getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: selectedDeviceId
+          ? { deviceId: { exact: selectedDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       })
       .then(async (mediaStream) => {
@@ -429,7 +437,8 @@ export function CameraMonitor({
         setCameraError(null);
         video.srcObject = mediaStream;
         await video.play();
-        onLogRef.current('info', 'Kamera laptop aktif. Pemantauan dimulai.');
+        onCameraStartedRef.current?.();
+        onLogRef.current('info', 'Kamera aktif. Pemantauan dimulai.');
         rafId = window.requestAnimationFrame(renderFrame);
       })
       .catch((err) => {
@@ -451,7 +460,7 @@ export function CameraMonitor({
       onFpsRef.current(0);
       onTrackerUpdateRef.current(INITIAL_TRACKER_STATE, { person: 0, motorcycle: 0 });
     };
-  }, [isMonitoring]);
+  }, [isMonitoring, selectedDeviceId]);
 
   const toNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point | null => {
     const canvas = canvasRef.current;
