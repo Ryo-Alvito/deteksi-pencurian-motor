@@ -1,69 +1,139 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useCallback, useEffect, useState } from 'react';
+import { Shield } from 'lucide-react';
+import { CameraMonitor } from '@/components/CameraMonitor';
+import { ControlPanel } from '@/components/ControlPanel';
+import { StatusPanel } from '@/components/StatusPanel';
+import { unlockAlarmAudio } from '@/lib/alarmAudio';
+import {
+  DEFAULT_CONFIDENCE_THRESHOLD,
+  DEFAULT_ZONES,
+  DEMO_RED_DURATION_SEC,
+  RED_ZONE_GRACE_PERIOD_SEC,
+} from '@/lib/config';
+import { INITIAL_TRACKER_STATE, type ZoneTrackerState } from '@/lib/zoneLogic';
+import type { ActivityLogItem, ZoneConfig, ZoneEditMode } from '@/types/detection';
+
+export default function HomePage() {
+  const [isMonitoring, setIsMonitoring] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const [modelStatusText, setModelStatusText] = useState('Menyiapkan...');
+  const [fps, setFps] = useState(0);
+  const [telegramConfigured, setTelegramConfigured] = useState<boolean | null>(null);
+
+  const [zones, setZones] = useState<ZoneConfig>(DEFAULT_ZONES);
+  const [zoneEditMode, setZoneEditMode] = useState<ZoneEditMode>('none');
+  const [redLimitSec, setRedLimitSec] = useState(DEMO_RED_DURATION_SEC);
+  const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE_THRESHOLD);
+
+  const [tracker, setTracker] = useState<ZoneTrackerState>(INITIAL_TRACKER_STATE);
+  const [counts, setCounts] = useState({ person: 0, motorcycle: 0 });
+  const [logs, setLogs] = useState<ActivityLogItem[]>([]);
+
+  useEffect(() => {
+    fetch('/api/telegram')
+      .then((res) => res.json() as Promise<{ configured?: boolean }>)
+      .then((data) => setTelegramConfigured(Boolean(data.configured)))
+      .catch(() => setTelegramConfigured(false));
+  }, []);
+
+  const addLog = useCallback((level: ActivityLogItem['level'], message: string) => {
+    const timestamp = new Date().toLocaleTimeString('id-ID', { hour12: false });
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setLogs((prev) => [{ id, timestamp, level, message }, ...prev].slice(0, 40));
+  }, []);
+
+  const handleModelState = useCallback((ready: boolean, statusText: string) => {
+    setModelReady(ready);
+    setModelStatusText(statusText);
+  }, []);
+
+  const handleTrackerUpdate = useCallback(
+    (state: ZoneTrackerState, nextCounts: { person: number; motorcycle: number }) => {
+      setTracker(state);
+      setCounts(nextCounts);
+    },
+    [],
+  );
+
+  const handleToggleMonitoring = () => {
+    // Unlock Web Audio API inside direct user click event (browser autoplay policy)
+    unlockAlarmAudio();
+    setIsMonitoring((prev) => {
+      if (prev) {
+        addLog('info', 'Pemantauan dihentikan.');
+      }
+      return !prev;
+    });
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4 md:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+            <Shield className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-slate-100 sm:text-lg">
+              Deteksi Dini Pencurian Sepeda Motor
+            </h1>
+            <p className="text-xs text-slate-400">
+              SSD-MobileNetV3 (TFLite Client-Side) · Zona Biru &amp; Zona Merah · Telegram Alert
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <StatusPanel
+        status={tracker.status}
+        redElapsedSec={tracker.redElapsedSec}
+        redMissingSec={tracker.redMissingSec}
+        redLimitSec={redLimitSec}
+        gracePeriodSec={RED_ZONE_GRACE_PERIOD_SEC}
+        personCount={counts.person}
+        motorcycleCount={counts.motorcycle}
+      />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <CameraMonitor
+            isMonitoring={isMonitoring}
+            zones={zones}
+            zoneEditMode={zoneEditMode}
+            redLimitSec={redLimitSec}
+            confidence={confidence}
+            onZonesChange={setZones}
+            onZoneEditModeDone={() => setZoneEditMode('none')}
+            onModelState={handleModelState}
+            onFps={setFps}
+            onTrackerUpdate={handleTrackerUpdate}
+            onLog={addLog}
+          />
+        </div>
+        <ControlPanel
+          isMonitoring={isMonitoring}
+          modelReady={modelReady}
+          modelStatusText={modelStatusText}
+          fps={fps}
+          telegramConfigured={telegramConfigured}
+          redLimitSec={redLimitSec}
+          onRedLimitChange={setRedLimitSec}
+          confidence={confidence}
+          onConfidenceChange={setConfidence}
+          zoneEditMode={zoneEditMode}
+          onZoneEditModeChange={setZoneEditMode}
+          onResetZones={() => {
+            setZones(DEFAULT_ZONES);
+            setZoneEditMode('none');
+            addLog('info', 'Zona Biru dan Zona Merah dikembalikan ke posisi default.');
+          }}
+          onToggleMonitoring={handleToggleMonitoring}
+          logs={logs}
+          onClearLogs={() => setLogs([])}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }
